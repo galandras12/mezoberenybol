@@ -73,13 +73,15 @@
     async addEvent(e) { need("admin"); const l = LS.get("events", []); l.push({ id: rid(), ...e }); LS.set("events", l); },
     async delEvent(id) { need("admin"); LS.set("events", LS.get("events", []).filter(e => e.id !== id)); },
     async reports({ all } = {}) {
-      const l = LS.get("reports", []);
-      if (!all) return l.map(({ contact, ...r }) => r);
-      const u = need(); return l.filter(r => u.role === "admin" || u.cats.includes(r.category));
+      const l = LS.get("reports", []).map(r => ({ moderation: "approved", ...r }));
+      if (!all) return l.filter(r => r.moderation === "approved").map(({ contact, ...r }) => r);
+      const u = need(); return l.filter(r => u.role === "admin" || (r.moderation === "approved" && u.cats.includes(r.category)));
     },
-    async addReport(r) { const l = LS.get("reports", []); const n = { id: rid(), status: "uj", created_at: new Date().toISOString(), ...r }; l.unshift(n); LS.set("reports", l); return { id: n.id }; },
+    async addReport(r) { const l = LS.get("reports", []); const n = { id: rid(), status: "uj", moderation: "pending", created_at: new Date().toISOString(), ...r }; l.unshift(n); LS.set("reports", l); return { id: n.id }; },
     async setStatus(id, status) { const u = need(); const l = LS.get("reports", []); const r = l.find(x => x.id === id);
-      if (!r || (u.role !== "admin" && !u.cats.includes(r.category))) throw new Error("Nincs jogosultság"); r.status = status; LS.set("reports", l); },
+      if (!r || (u.role !== "admin" && (r.moderation === "pending" || r.moderation === "rejected" || !u.cats.includes(r.category)))) throw new Error("Nincs jogosultság"); r.status = status; LS.set("reports", l); },
+    async moderate(id, decision) { need("admin"); const l = LS.get("reports", []); const r = l.find(x => x.id === id); if (!r) throw new Error("Nincs ilyen bejelentés");
+      r.moderation = { approve: "approved", reject: "rejected", pending: "pending" }[decision]; LS.set("reports", l); },
     async users() { need("admin"); return LS.get("users", []).map(pub); },
     async addUser(x) { need("admin"); const l = LS.get("users", []);
       if (l.some(u => u.username === x.username)) throw new Error("A felhasználónév foglalt");
@@ -105,6 +107,7 @@
     reports: ({ all } = {}) => call(all ? "/api/reports?scope=mine" : "/api/reports"),
     addReport: r => call("/api/reports", { method: "POST", body: r }),
     setStatus: (id, status) => call("/api/reports/" + id, { method: "PUT", body: { status } }),
+    moderate: (id, decision) => call("/api/reports/" + id + "/moderate", { method: "PUT", body: { decision } }),
     changePassword: (current, next) => call("/api/auth/password", { method: "POST", body: { current, next } }),
     users: () => call("/api/users"), addUser: u => call("/api/users", { method: "POST", body: u }),
     updateUser: (id, p) => call("/api/users/" + id, { method: "PUT", body: p }), delUser: id => call("/api/users/" + id, { method: "DELETE" })

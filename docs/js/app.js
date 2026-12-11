@@ -41,7 +41,7 @@
     const btn = ev.submitter; btn.disabled = true;
     try { await A.addReport({ category, description, contact: $("#repContact").value.trim() || undefined, ...picked });
       ev.target.reset(); picked = null; if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; }
-      const el = $("#repLoc"); el.className = "loc"; el.textContent = "✅ Köszönjük! A bejelentés beérkezett."; await loadReports(); toast();
+      const el = $("#repLoc"); el.className = "loc"; el.textContent = "✅ Köszönjük! A bejelentés beérkezett, ellenőrzés után jelenik meg a térképen."; await loadReports(); toast();
     } catch (e) { err(e.message); } finally { btn.disabled = false; }
   });
   function toast() { $("#terkep").scrollIntoView(); }
@@ -162,15 +162,28 @@
       h("label", { class: "l" }, "Új jelszó (min. 12 karakter)", h("input", { class: "in", name: "n", type: "password", autocomplete: "new-password", minlength: 12, required: true })),
       h("label", { class: "l" }, "Új jelszó újra", h("input", { class: "in", name: "n2", type: "password", autocomplete: "new-password", minlength: 12, required: true })), e, h("button", { class: "btn btn-blue", style: "justify-self:start" }, "Mentés")));
   }
+  let modView = null; // admin: "pending" | "approved" | "rejected" | "all"
   async function adminReports() {
-    const list = await A.reports({ all: true }), body = $("#adminBody");
-    if (!list.length) return body.replaceChildren(h("div", { class: "empty" }, user.role === "admin" ? "Még nincs bejelentés." : "Nincs a hozzád rendelt körökhöz tartozó bejelentés."));
-    body.replaceChildren(h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, ["Dátum", "Típus", "Leírás", "Hely", "Állapot"].map(x => h("th", {}, x)))),
-      h("tbody", {}, list.map(r => { const c = A.cat(r.category);
-        const s = h("select", { class: "in", "aria-label": "Állapot", onchange: async () => { try { await A.setStatus(r.id, s.value); await loadReports(); } catch (x) { alert(x.message); } } },
+    const all = await A.reports({ all: true }), body = $("#adminBody"), isAdmin = user.role === "admin", mod = r => r.moderation || "approved";
+    if (!all.length) return body.replaceChildren(h("div", { class: "empty" }, isAdmin ? "Még nincs bejelentés." : "Nincs a hozzád rendelt körökhöz tartozó bejelentés."));
+    const cnt = k => all.filter(r => mod(r) === k).length;
+    if (isAdmin && !modView) modView = cnt("pending") ? "pending" : "all";
+    const list = !isAdmin || modView === "all" ? all : all.filter(r => mod(r) === modView);
+    const act = async (id, decision) => { try { await A.moderate(id, decision); await loadReports(); await adminReports(); } catch (x) { alert(x.message); } };
+    const chips = isAdmin ? h("div", { class: "chips" }, [["pending", `Jóváhagyásra vár (${cnt("pending")})`], ["approved", `Jóváhagyott (${cnt("approved")})`], ["rejected", `Elutasított / spam (${cnt("rejected")})`], ["all", "Mind"]]
+      .map(([k, t]) => h("button", { class: "chip" + (modView === k ? " on" : ""), onclick: () => { modView = k; adminReports(); } }, t))) : null;
+    const head = ["Dátum", "Típus", "Leírás", "Hely", "Állapot", ...(isAdmin ? ["Moderáció"] : [])];
+    const rows = list.length ? h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, head.map(x => h("th", {}, x)))),
+      h("tbody", {}, list.map(r => { const c = A.cat(r.category), m = mod(r);
+        const s = h("select", { class: "in", "aria-label": "Állapot", disabled: m !== "approved", onchange: async () => { try { await A.setStatus(r.id, s.value); await loadReports(); } catch (x) { alert(x.message); } } },
           Object.entries(A.STATUS).map(([k, v]) => h("option", { value: k, selected: k === r.status }, v)));
+        const btns = m === "pending" ? [h("button", { class: "btn btn-blue btn-sm", onclick: () => act(r.id, "approve") }, "✔ Jóváhagy"), " ", h("button", { class: "btn btn-red btn-sm", onclick: () => act(r.id, "reject") }, "✖ Spam")]
+          : m === "approved" ? [h("small", {}, "Nyilvános "), h("button", { class: "btn btn-line btn-sm", onclick: () => act(r.id, "reject") }, "Elrejt")]
+          : [h("small", {}, "Elutasítva (30 nap után törlődik) "), h("button", { class: "btn btn-line btn-sm", onclick: () => act(r.id, "approve") }, "Visszaállít")];
         return h("tr", {}, h("td", {}, fmtDate(r.created_at)), h("td", {}, c.icon + " " + c.name), h("td", {}, r.description, r.contact && h("div", {}, h("small", {}, "✉ " + r.contact))),
-          h("td", {}, h("a", { href: `https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=18/${r.lat}/${r.lng}`, target: "_blank", rel: "noopener noreferrer" }, "Megnyitás")), h("td", {}, s)); })))));
+          h("td", {}, h("a", { href: `https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=18/${r.lat}/${r.lng}`, target: "_blank", rel: "noopener noreferrer" }, "Megnyitás")), h("td", {}, s),
+          ...(isAdmin ? [h("td", {}, btns)] : [])); })))) : h("div", { class: "empty" }, "Ebben a nézetben nincs bejelentés.");
+    body.replaceChildren(...(chips ? [chips] : []), rows);
   }
   async function adminUsers() {
     const list = await A.users(), body = $("#adminBody");

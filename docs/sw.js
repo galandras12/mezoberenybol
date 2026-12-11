@@ -1,5 +1,5 @@
 // Egyszerű app-shell cache: statikus fájlok offline is elérhetők, az API és a térképcsempék nem.
-const V = "mb-v2";
+const V = "mb-v3";
 const SHELL = ["./","index.html","css/style.css","js/config.js","js/totp.js","js/api.js","js/app.js",
   "vendor/leaflet/leaflet.js","vendor/leaflet/leaflet.css","vendor/qrcode.js","assets/cimer.png","assets/icon-192.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
