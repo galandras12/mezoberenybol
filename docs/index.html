@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mezőberény</title>
+</head>
+<body>
+<h1>Bejegyzések</h1>
+<form id="f">
+  <input name="title" placeholder="Cím" required maxlength="200">
+  <textarea name="body" placeholder="Szöveg" maxlength="5000"></textarea>
+  <button>Küldés</button>
+</form>
+<ul id="list"></ul>
+<script>
+// A Worker URL-jét a deploy után ide kell beírni:
+const API = "https://mezoberenybol-api.<ALDOMAIN>.workers.dev/api/entries";
+const list = document.getElementById("list");
+
+async function load() {
+  const r = await fetch(API);
+  const rows = await r.json();
+  list.replaceChildren(...rows.map(e => {
+    const li = document.createElement("li");
+    li.textContent = `${e.title} — ${e.body} (${e.created_at})`; // textContent: nincs XSS
+    return li;
+  }));
+}
+document.getElementById("f").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const d = Object.fromEntries(new FormData(ev.target));
+  await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+  ev.target.reset(); load();
+});
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+name: D1 heti mentés
+on:
+  schedule: [{ cron: "17 3 * * 0" }]
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: d1 export mezoberenybol --remote --output=../backup.sql
+      - uses: actions/upload-artifact@v4
+        with: { name: d1-backup, path: backup.sql, retention-days: 90 }
