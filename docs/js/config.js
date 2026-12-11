@@ -2,7 +2,7 @@
 window.CONFIG = {
   // A Cloudflare Worker alap URL-je (pl. "https://mezoberenybol-api.xyz.workers.dev").
   // Üresen hagyva az oldal DEMÓ módban fut (adatok csak a böngészőben, localStorage-ban).
-  API_BASE: "",
+  API_BASE: "https://mbzbl.andrasg.workers.dev",
   // A város nyilvános Facebook-oldalának URL-je (pl. "https://www.facebook.com/<oldalnev>").
   FB_PAGE_URL: "",
   MAP_CENTER: [46.8236, 21.0239],   // Mezőberény
