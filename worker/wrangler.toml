@@ -1,13 +1,23 @@
 name = "mezoberenybol-api"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
+workers_dev = true
 
 [vars]
-# A GitHub Pages origin (nem az útvonal!), pl. https://galandras12.github.io
-ALLOWED_ORIGIN = "https://galandras12.github.io"
+# Vesszővel elválasztott, PONTOS origin-ek (séma + host, útvonal nélkül). Éles: csak a Pages origin.
+ALLOWED_ORIGINS = "https://galandras12.github.io"
+# Jelszóhash PBKDF2 iterációszám (Workers-maximum: 100000). Ingyenes csomagon a CPU-limit miatt csökkenthető – lásd README.
+PBKDF2_ITERATIONS = "100000"
+
+# Hírek szinkronja + takarítás 30 percenként
+[triggers]
+crons = ["*/30 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "mezoberenybol"
-# Ezt a `wrangler d1 create mezoberenybol` parancs kiírja, ide kell másolni:
+# `wrangler d1 create mezoberenybol` kimenete:
 database_id = "IDE-JON-AZ-ADATBAZIS-ID"
+migrations_dir = "migrations"
+
+# Titkok (NEM ide!): wrangler secret put PEPPER | TOTP_KEY | FB_PAGE_ID | FB_ACCESS_TOKEN

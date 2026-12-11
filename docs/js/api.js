@@ -22,7 +22,7 @@
       body: opt.body ? JSON.stringify(opt.body) : undefined
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "Hiba (" + r.status + ")");
+    if (!r.ok) { const e = new Error(d.error || "Hiba (" + r.status + ")"); e.status = r.status; e.code = d.code; throw e; }
     return d;
   }
 
@@ -37,7 +37,7 @@
   async function seed() {
     if (LS.get("seeded")) return;
     const salt = rid();
-    LS.set("users", [{ id: rid(), username: "admin", name: "Demó adminisztrátor", role: "admin", cats: [], salt, hash: await hash("Demo-2026!", salt), totp: null }]);
+    LS.set("users", [{ id: rid(), username: "admin", name: "Demó adminisztrátor", role: "admin", cats: [], salt, hash: await hash("Demo-2026!", salt), totp: null, mustChange: false }]);
     const d = n => { const x = new Date(); x.setDate(x.getDate() + n); x.setHours(18, 0, 0, 0); return x.toISOString(); };
     LS.set("events", [
       { id: rid(), title: "Minta esemény: Városi piac", date: d(3), place: "Belváros", desc: "Demó adat – a kezelőfelületen törölhető." },
@@ -47,7 +47,7 @@
     LS.set("reports", []); LS.set("seeded", 1);
   }
   const sess = { get: () => LS.get("sess", null), set: s => s ? LS.set("sess", s) : localStorage.removeItem("mb_sess") };
-  const pub = u => ({ id: u.id, username: u.username, name: u.name, role: u.role, cats: u.cats, totp: !!u.totp });
+  const pub = u => ({ id: u.id, username: u.username, name: u.name, role: u.role, cats: u.cats, totp: !!u.totp, mustChange: !!u.mustChange });
   const need = role => { const s = sess.get(); if (!s?.ok) throw new Error("Nincs bejelentkezve"); const u = LS.get("users", []).find(x => x.id === s.uid); if (!u) throw new Error("Ismeretlen felhasználó"); if (role === "admin" && u.role !== "admin") throw new Error("Nincs jogosultság"); return u; };
   const D = {
     async init() { await seed(); },
@@ -83,9 +83,13 @@
     async users() { need("admin"); return LS.get("users", []).map(pub); },
     async addUser(x) { need("admin"); const l = LS.get("users", []);
       if (l.some(u => u.username === x.username)) throw new Error("A felhasználónév foglalt");
-      const salt = rid(); l.push({ id: rid(), username: x.username, name: x.name, role: x.role, cats: x.role === "admin" ? [] : x.cats, salt, hash: await hash(x.password, salt), totp: null }); LS.set("users", l); },
+      const salt = rid(); l.push({ id: rid(), username: x.username, name: x.name, role: x.role, cats: x.role === "admin" ? [] : x.cats, salt, hash: await hash(x.password, salt), totp: null, mustChange: true }); LS.set("users", l); },
     async updateUser(id, patch) { need("admin"); const l = LS.get("users", []); const u = l.find(x => x.id === id); if (!u) throw new Error("Nincs ilyen felhasználó");
-      if (patch.cats) u.cats = patch.cats; if (patch.role) u.role = patch.role; if (patch.resetTotp) u.totp = null; LS.set("users", l); },
+      if (patch.cats) u.cats = patch.cats; if (patch.role) u.role = patch.role; if (patch.resetTotp) u.totp = null;
+      if (patch.password) { u.salt = rid(); u.hash = await hash(patch.password, u.salt); u.mustChange = true; } LS.set("users", l); },
+    async changePassword(cur, next) { const me = need(), l = LS.get("users", []), u = l.find(x => x.id === me.id);
+      if (u.hash !== await hash(cur, u.salt)) throw new Error("A jelenlegi jelszó hibás"); if (next.length < 12) throw new Error("A jelszó legalább 12 karakter legyen");
+      u.salt = rid(); u.hash = await hash(next, u.salt); u.mustChange = false; LS.set("users", l); },
     async delUser(id) { const me = need("admin"); if (me.id === id) throw new Error("Saját fiók nem törölhető"); LS.set("users", LS.get("users", []).filter(u => u.id !== id)); }
   };
 
@@ -101,6 +105,7 @@
     reports: ({ all } = {}) => call(all ? "/api/reports?scope=mine" : "/api/reports"),
     addReport: r => call("/api/reports", { method: "POST", body: r }),
     setStatus: (id, status) => call("/api/reports/" + id, { method: "PUT", body: { status } }),
+    changePassword: (current, next) => call("/api/auth/password", { method: "POST", body: { current, next } }),
     users: () => call("/api/users"), addUser: u => call("/api/users", { method: "POST", body: u }),
     updateUser: (id, p) => call("/api/users/" + id, { method: "PUT", body: p }), delUser: id => call("/api/users/" + id, { method: "DELETE" })
   };

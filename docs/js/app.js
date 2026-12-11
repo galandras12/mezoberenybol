@@ -83,15 +83,15 @@
       const u = "https://www.facebook.com/plugins/page.php?" + new URLSearchParams({ href: C.FB_PAGE_URL, tabs: "timeline", width: 500, height: 640, small_header: "true", adapt_container_width: "true", hide_cover: "false", show_facepile: "false", locale: "hu_HU" });
       fb.replaceChildren(h("iframe", { src: u, title: "Facebook oldal hírfolyama", loading: "lazy", allow: "encrypted-media", referrerpolicy: "no-referrer-when-downgrade" }));
     } else fb.replaceChildren(h("div", { class: "empty" }, h("b", {}, "Facebook hírfolyam"), h("p", {}, "Add meg a város nyilvános Facebook-oldalának URL-jét a ", h("code", {}, "js/config.js"), " fájl ", h("code", {}, "FB_PAGE_URL"), " mezőjében.")));
-    let posts = []; try { posts = await A.news(); } catch {}
+    let posts = []; try { posts = (await A.news()).filter(x => /^https:\/\//.test(x.url || "")); } catch {}
     $("#newsList").replaceChildren(...(posts.length ? posts.map(p => h("a", { class: "card post", href: p.url, target: "_blank", rel: "noopener noreferrer", style: "text-decoration:none;color:inherit" },
-      p.image ? h("img", { src: p.image, alt: "", loading: "lazy" }) : h("div"), h("div", {}, h("time", {}, fmtDate(p.date)), h("h3", {}, (p.text || "").slice(0, 90)), h("small", {}, "Tovább a Facebookon →")))) :
+      /^https:\/\//.test(p.image || "") ? h("img", { src: p.image, alt: "", loading: "lazy" }) : h("div"), h("div", {}, h("time", {}, fmtDate(p.date)), h("h3", {}, (p.text || "").slice(0, 90)), h("small", {}, "Tovább a Facebookon →")))) :
       [h("div", { class: "card empty" }, h("b", {}, "A hírek összegyűjtése hamarosan"), h("p", {}, "A szerveroldali hírgyűjtő (Facebook Graph API) bekötése után a legfrissebb bejegyzések itt jelennek meg kártyákon. Addig a jobb oldali beágyazott hírfolyam használható."))]));
   }
 
   // ---------- Belépés (felhasználónév + jelszó + kötelező TOTP) ----------
   const dlg = $("#loginDlg"), lb = $("#loginBody");
-  function openLogin() { stepCreds(); dlg.showModal(); }
+  function openLogin() { $("#loginTitle").textContent = "Belépés"; stepCreds(); dlg.showModal(); }
   function stepCreds() {
     const e = h("div", { class: "err", role: "alert" });
     lb.replaceChildren(h("form", { class: "f", onsubmit: async ev => { ev.preventDefault(); e.textContent = "";
@@ -108,7 +108,7 @@
     return h("form", { class: "f", onsubmit: async ev => { ev.preventDefault(); e.textContent = ""; try { await onOk($("#lc").value); } catch (x) { e.textContent = x.message; } } },
       h("label", { class: "l" }, label, h("input", { class: "in otp", id: "lc", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, pattern: "[0-9 ]{6,7}", required: true, placeholder: "000000" })), e, h("button", { class: "btn btn-blue" }, "Belépés"));
   }
-  const finish = async r => { user = r.user; dlg.close(); await refreshUser(); location.hash = "#kezelo"; };
+  const finish = async r => { user = r.user; if (user.mustChange) return stepPassword(true); dlg.close(); await refreshUser(); location.hash = "#kezelo"; };
   function stepCode() { lb.replaceChildren(h("p", { class: "notice info", style: "margin-top:0" }, "2. lépés a 2-ből: add meg a hitelesítő alkalmazásban látható 6 jegyű kódot."), codeForm("Hitelesítő kód (TOTP)", async c => finish(await A.totp(c)))); setTimeout(() => $("#lc").focus(), 50); }
   function stepEnroll(r) {
     const qr = qrcode(0, "M"); qr.addData(r.uri); qr.make();
@@ -116,6 +116,18 @@
     lb.replaceChildren(h("p", { class: "notice", style: "margin-top:0" }, "Első belépés: állítsd be a kétlépcsős hitelesítést. Olvasd be a QR-kódot egy hitelesítő alkalmazással (pl. Google Authenticator, Microsoft Authenticator, Aegis), majd add meg a megjelenő kódot."),
       box, h("p", { style: "margin:.6rem 0 .2rem;font-size:.82rem" }, "Vagy add meg kézzel a kulcsot:"), h("code", { class: "sec" }, r.secret),
       codeForm("Kód a megerősítéshez", async c => finish(await A.totp(c))));
+  }
+  function stepPassword(forced) {
+    $("#loginTitle").textContent = "Jelszó módosítása";
+    const e = h("div", { class: "err", role: "alert" });
+    lb.replaceChildren(h("form", { class: "f", onsubmit: async ev => { ev.preventDefault(); e.textContent = "";
+        if ($("#pn").value !== $("#pn2").value) return e.textContent = "A két új jelszó nem egyezik.";
+        try { await A.changePassword($("#pc").value, $("#pn").value); $("#loginTitle").textContent = "Belépés"; dlg.close(); await refreshUser(); if (forced) location.hash = "#kezelo"; } catch (x) { e.textContent = x.message; } } },
+      forced && h("p", { class: "notice", style: "margin:0" }, "Biztonsági okból az első belépéskor (vagy adminisztrátori jelszóváltás után) új jelszót kell megadnod."),
+      h("label", { class: "l" }, "Jelenlegi jelszó", h("input", { class: "in", id: "pc", type: "password", autocomplete: "current-password", required: true })),
+      h("label", { class: "l" }, "Új jelszó (min. 12 karakter)", h("input", { class: "in", id: "pn", type: "password", autocomplete: "new-password", minlength: 12, required: true })),
+      h("label", { class: "l" }, "Új jelszó újra", h("input", { class: "in", id: "pn2", type: "password", autocomplete: "new-password", minlength: 12, required: true })), e, h("button", { class: "btn btn-blue" }, "Mentés")));
+    if (!dlg.open) dlg.showModal();
   }
   $("#loginClose").onclick = () => dlg.close();
   dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
@@ -125,6 +137,7 @@
     const b = $("#loginBtn"), t = $("#tabLogin");
     b.textContent = user ? "Kilépés" : "Belépés"; t.lastChild.textContent = user ? "Kilépés" : "Belépés";
     $("#menuAdmin").hidden = !user; $("#kezelo").hidden = !user;
+    if (user?.mustChange) { stepPassword(true); await loadReports(); return; }
     if (user) { $("#whoami").textContent = `${user.name} (${user.role === "admin" ? "adminisztrátor" : "kezelő"})` + (user.role !== "admin" ? " – kezelt körök: " + (user.cats.map(c => A.cat(c).name).join(", ") || "még nincs hozzárendelve") : ""); renderAdmin(); }
     await loadReports();
   }
@@ -134,10 +147,20 @@
   // ---------- Kezelőfelület ----------
   let tab = "reports";
   function renderAdmin() {
-    const tabs = [["reports", "Bejelentések"], ...(user.role === "admin" ? [["users", "Felhasználók"], ["events", "Események"]] : [])];
+    const tabs = [["reports", "Bejelentések"], ...(user.role === "admin" ? [["users", "Felhasználók"], ["events", "Események"]] : []), ["account", "Fiókom"]];
     if (!tabs.some(t => t[0] === tab)) tab = "reports";
     $("#adminTabs").replaceChildren(...tabs.map(([k, n]) => h("button", { class: tab === k ? "on" : "", onclick: () => { tab = k; renderAdmin(); } }, n)));
-    ({ reports: adminReports, users: adminUsers, events: adminEvents })[tab]().catch(e => $("#adminBody").replaceChildren(h("div", { class: "err" }, e.message)));
+    ({ reports: adminReports, users: adminUsers, events: adminEvents, account: adminAccount })[tab]().catch(async e => { if (e.status === 401) { await A.logout(); return refreshUser(); } $("#adminBody").replaceChildren(h("div", { class: "err" }, e.message)); });
+  }
+  async function adminAccount() {
+    const e = h("div", { class: "err", role: "alert" });
+    $("#adminBody").replaceChildren(h("form", { class: "f", style: "max-width:420px", onsubmit: async ev => { ev.preventDefault(); e.className = "err"; e.textContent = "";
+        const f = ev.target.elements; if (f.n.value !== f.n2.value) return e.textContent = "A két új jelszó nem egyezik.";
+        try { await A.changePassword(f.c.value, f.n.value); ev.target.reset(); e.className = "notice info"; e.textContent = "A jelszó módosítva. Más eszközökön kijelentkeztettünk."; } catch (x) { e.textContent = x.message; } } },
+      h("h3", {}, "Jelszó módosítása"),
+      h("label", { class: "l" }, "Jelenlegi jelszó", h("input", { class: "in", name: "c", type: "password", autocomplete: "current-password", required: true })),
+      h("label", { class: "l" }, "Új jelszó (min. 12 karakter)", h("input", { class: "in", name: "n", type: "password", autocomplete: "new-password", minlength: 12, required: true })),
+      h("label", { class: "l" }, "Új jelszó újra", h("input", { class: "in", name: "n2", type: "password", autocomplete: "new-password", minlength: 12, required: true })), e, h("button", { class: "btn btn-blue", style: "justify-self:start" }, "Mentés")));
   }
   async function adminReports() {
     const list = await A.reports({ all: true }), body = $("#adminBody");
@@ -159,7 +182,7 @@
     form.append(h("h3", {}, "Új felhasználó"), h("div", { class: "grid2" },
       h("label", { class: "l" }, "Felhasználónév", h("input", { class: "in", name: "u", required: true, autocapitalize: "none" })),
       h("label", { class: "l" }, "Teljes név", h("input", { class: "in", name: "n", required: true })),
-      h("label", { class: "l" }, "Kezdő jelszó (min. 10 karakter)", h("input", { class: "in", name: "p", type: "password", minlength: 10, required: true, autocomplete: "new-password" })),
+      h("label", { class: "l" }, "Kezdő jelszó (min. 12 karakter, első belépéskor cserélni kell)", h("input", { class: "in", name: "p", type: "password", minlength: 12, required: true, autocomplete: "new-password" })),
       h("label", { class: "l" }, "Szerepkör", h("select", { class: "in", name: "r" }, h("option", { value: "kezelo" }, "Kezelő (kijelölt problémakörök)"), h("option", { value: "admin" }, "Adminisztrátor (mindent lát)")))),
       h("label", { class: "l" }, "Kezelt problémakörök (kezelő szerepkörnél)"), np, fe, h("button", { class: "btn btn-blue", style: "justify-self:start" }, "Létrehozás"),
       h("small", {}, "Az új felhasználó az első belépéskor állítja be a TOTP-hitelesítést."));
@@ -169,6 +192,7 @@
         return h("tr", {}, h("td", {}, h("b", {}, u.name), h("br"), h("small", {}, u.username)), h("td", {}, u.role === "admin" ? "Adminisztrátor" : "Kezelő"),
           h("td", {}, u.role === "admin" ? h("small", {}, "Minden kör") : [cp, save]), h("td", {}, u.totp ? "✅ beállítva" : "⏳ függőben"),
           h("td", {}, h("div", { class: "row" }, h("button", { class: "btn btn-line btn-sm", onclick: async () => { if (confirm("Biztosan visszaállítod a TOTP-t? A felhasználónak újra be kell állítania.")) { await A.updateUser(u.id, { resetTotp: true }); adminUsers(); } } }, "TOTP reset"),
+            h("button", { class: "btn btn-line btn-sm", onclick: async () => { const pw = prompt("Új ideiglenes jelszó (min. 12 karakter). A felhasználónak belépéskor cserélnie kell:"); if (pw) { try { await A.updateUser(u.id, { password: pw }); alert("Jelszó beállítva."); } catch (x) { alert(x.message); } } } }, "Jelszó reset"),
             h("button", { class: "btn btn-red btn-sm", onclick: async () => { if (confirm(u.username + " törlése?")) { try { await A.delUser(u.id); adminUsers(); } catch (x) { alert(x.message); } } } }, "Törlés")))); })))));
   }
   async function adminEvents() {
