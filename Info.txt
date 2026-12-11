@@ -1,0 +1,3 @@
+language: HU
+client: WEB, Android
+source: HU, 5650 Mezobereny
