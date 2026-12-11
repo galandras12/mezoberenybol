@@ -2,38 +2,123 @@
 <html lang="hu">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mezőberény</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mezőberényből – hírek, események, problémabejelentő</title>
+<meta name="description" content="Mezőberény helyi hírei, közelgő eseményei és interaktív problémabejelentő térképe.">
+<meta name="theme-color" content="#001f3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<h1>Bejegyzések</h1>
-<form id="f">
-  <input name="title" placeholder="Cím" required maxlength="200">
-  <textarea name="body" placeholder="Szöveg" maxlength="5000"></textarea>
-  <button>Küldés</button>
-</form>
-<ul id="list"></ul>
-<script>
-// A Worker URL-jét a deploy után ide kell beírni:
-const API = "https://mezoberenybol-api.<ALDOMAIN>.workers.dev/api/entries";
-const list = document.getElementById("list");
+<a class="sr" href="#hirek">Ugrás a tartalomhoz</a>
 
-async function load() {
-  const r = await fetch(API);
-  const rows = await r.json();
-  list.replaceChildren(...rows.map(e => {
-    const li = document.createElement("li");
-    li.textContent = `${e.title} — ${e.body} (${e.created_at})`; // textContent: nincs XSS
-    return li;
-  }));
-}
-document.getElementById("f").addEventListener("submit", async ev => {
-  ev.preventDefault();
-  const d = Object.fromEntries(new FormData(ev.target));
-  await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
-  ev.target.reset(); load();
-});
-load();
-</script>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/cimer.png" alt="Mezőberény címere"><span>Mezőberény<b>ből</b></span></a>
+    <nav class="menu" aria-label="Fő menü">
+      <a href="#hirek">Hírek</a><a href="#esemenyek">Események</a>
+      <a href="#bejelentes">Bejelentés</a><a href="#terkep">Térkép</a>
+      <a href="#kezelo" id="menuAdmin" hidden>Kezelőfelület</a>
+    </nav>
+    <button class="btn btn-gold btn-sm btn-login" id="loginBtn" type="button">Belépés</button>
+  </div>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <span class="tag">Helyi hírek · események · bejelentések</span>
+      <h1>Mezőberény<em>ből</em></h1>
+      <p>A város közösségi felülete: mi történik, mi lesz, és mit kell megjavítani – egy helyen.</p>
+      <div class="cta">
+        <a class="btn btn-gold" href="#bejelentes">Probléma bejelentése</a>
+        <a class="btn btn-ghost" href="#terkep">Bejelentések térképe</a>
+      </div>
+      <div class="stats">
+        <div><b id="statOpen">–</b>nyitott bejelentés</div>
+        <div><b id="statDone">–</b>megoldva</div>
+        <div><b id="statEv">–</b>közelgő esemény</div>
+      </div>
+    </div>
+    <div class="crest"><img src="assets/cimer.png" alt="Mezőberény címere: búzakalász, szőlőfürt, folyó és eke"></div>
+  </div>
+  <svg class="wave" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true"><path fill="#d7d7d7" d="M0 50C240 100 480 0 720 40s480 70 720 10V120H0z"/><path fill="#f4f6f9" d="M0 80C260 120 500 30 760 70s440 50 680 0V120H0z"/></svg>
+</section>
+
+<div id="demoBanner" class="wrap" hidden><div class="notice"></div></div>
+
+<section class="sec" id="hirek"><div class="wrap">
+  <div class="sec-h"><h2>Hírek</h2><p>Közvetlenül a város nyilvános Facebook-oldaláról.</p></div>
+  <div class="news-grid">
+    <div id="newsList"></div>
+    <div class="card fb-box" id="fbBox"></div>
+  </div>
+</div></section>
+
+<section class="sec" id="esemenyek" style="padding-top:0"><div class="wrap">
+  <div class="sec-h"><h2>Közelgő események</h2><p>Programok Mezőberényben és a környéken.</p></div>
+  <div class="ev-list" id="evList"></div>
+</div></section>
+
+<section class="sec" id="bejelentes"><div class="wrap">
+  <div class="sec-h"><h2>Probléma bejelentése</h2><p>Jelöld meg a hely a térképen, válaszd ki a típust, és írd le a hibát. A bejelentést a felelős kezelő kapja meg.</p></div>
+  <div class="rep-grid">
+    <form class="card f" id="repForm" novalidate>
+      <label class="l">Probléma típusa
+        <select class="in" id="repCat" required></select></label>
+      <label class="l">Leírás
+        <textarea class="in" id="repDesc" maxlength="2000" required placeholder="Pl. mély kátyú az úttesten a keresztezésnél…"></textarea></label>
+      <label class="l">Elérhetőség (nem kötelező, nem látszik a térképen)
+        <input class="in" id="repContact" maxlength="120" placeholder="E-mail vagy telefon"></label>
+      <div class="loc" id="repLoc">📍 Kattints a térképre a hely megjelöléséhez</div>
+      <div class="row"><button type="button" class="btn btn-line btn-sm" id="geoBtn">📡 Saját helyzetem</button></div>
+      <div class="err" id="repErr" role="alert"></div>
+      <button class="btn btn-red" type="submit">Bejelentés elküldése</button>
+    </form>
+    <div class="card map-card"><div id="map" aria-label="Térkép a hely kiválasztásához"></div></div>
+  </div>
+</div></section>
+
+<section class="sec" id="terkep" style="padding-top:0"><div class="wrap">
+  <div class="sec-h"><h2>Problématérkép</h2><p>A beérkezett bejelentések Mezőberény térképén.</p></div>
+  <div class="chips" id="mapChips"></div>
+  <div class="card map-card" style="position:static"><div id="map2" aria-label="Bejelentések térképe"></div></div>
+</div></section>
+
+<section class="sec" id="kezelo" hidden><div class="wrap">
+  <div class="sec-h"><h2>Kezelőfelület</h2><p id="whoami"></p></div>
+  <div class="tabs" id="adminTabs"></div>
+  <div class="card" id="adminBody"></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <img src="assets/cimer.png" alt="">
+  <div><b>Mezőberényből</b><br>5650 Mezőberény · közösségi felület<br><small>A címer a város jelképe. Az oldal nem hivatalos önkormányzati felület.</small></div>
+</div></footer>
+
+<nav class="tabbar" aria-label="Alsó menü">
+  <a href="#hirek" data-t="hirek"><i>📰</i>Hírek</a>
+  <a href="#esemenyek" data-t="esemenyek"><i>📅</i>Események</a>
+  <a href="#bejelentes" class="report" data-t="bejelentes"><i>＋</i>Bejelentés</a>
+  <a href="#terkep" data-t="terkep"><i>🗺️</i>Térkép</a>
+  <a href="#" id="tabLogin"><i>👤</i>Belépés</a>
+</nav>
+
+<dialog id="loginDlg" aria-labelledby="loginTitle">
+  <div class="dlg-top"><img src="assets/cimer.png" alt=""><h2 id="loginTitle">Belépés</h2><button class="dlg-x" type="button" id="loginClose" aria-label="Bezár">✕</button></div>
+  <div class="dlg" id="loginBody"></div>
+</dialog>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="js/config.js"></script>
+<script src="js/totp.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
